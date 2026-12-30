@@ -183,16 +183,53 @@ export const createCheckpoint: ToolHandler = async (args, ctx) => {
   };
 };
 
+interface PatchIdentity {
+  patchName: string | null;
+  patchEpoch: number;
+}
+
+/**
+ * Asks before saving over the file the open patch came from. The server only
+ * knows that file by name; the plugin resolves the path.
+ */
+async function confirmSaveOverCurrent(ctx: ToolContext): Promise<void> {
+  const asked = await ctx.conn.request<PatchIdentity>("status.get", {});
+  // No file yet: nothing to overwrite, and the plugin refuses the save itself.
+  if (!asked.patchName) return;
+  await ctx.confirmWithUser(
+    `Save over the patch file currently open in Rack, ${JSON.stringify(`${asked.patchName}.vcv`)}? Its previous contents will be lost.`,
+  );
+  // The question can stay open for minutes, and Rack stays usable meanwhile:
+  // the answer must not be spent on a different file.
+  const now = await ctx.conn.request<PatchIdentity>("status.get", {});
+  if (now.patchEpoch !== asked.patchEpoch || now.patchName !== asked.patchName) {
+    throw new ToolError(
+      "STALE_PATCH_EPOCH",
+      "a different patch was opened while the user was being asked; nothing was saved",
+    );
+  }
+}
+
 export const savePatch: ToolHandler = async (args, ctx) => {
   const config = serverConfig(ctx);
   const instance = await ctx.conn.ensureConnected();
-  await ctx.conn.ensureLease();
   let path: string | undefined;
   if (args.path) {
     const resolved = resolvePatchPath(config, args.path as string, { mustExist: false });
     requireRoot(resolved, "patches", "the save target");
     path = resolved.absolute;
+    if (resolved.exists) {
+      // Quoted with JSON.stringify: the path comes from the model, and a line
+      // break in it could otherwise rewrite the question.
+      await ctx.confirmWithUser(
+        `Replace the existing patch file ${JSON.stringify(path)} with the patch now open in Rack? Its previous contents will be lost.`,
+      );
+    }
+  } else {
+    await confirmSaveOverCurrent(ctx);
   }
+  // After the question, which can outlast a lease.
+  await ctx.conn.ensureLease();
   const res = await ctx.conn.request<PatchFileResult>(
     "patchfile.save",
     { scope: scopeFor(instance), path: path ?? "", operationId: args.operationId },

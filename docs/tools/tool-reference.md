@@ -359,7 +359,7 @@ Save a checkpoint copy of the current patch into the RackMCP checkpoints directo
 
 *Save patch* — **mutating** · **destructive** (needs confirmation) · idempotent
 
-Save the current patch to its current path or a policy-checked .vcv path inside the patches root. Refuses a path in the checkpoints root: checkpoints are written by create_checkpoint. Warns when the saved patch lacks a Bridge module and therefore cannot reconnect after restart.
+Save the current patch to its current path or a policy-checked .vcv path inside the patches root. Asks the user to confirm before replacing an existing file, including the current one; a client that cannot ask (no MCP elicitation) can only save to a new file name. Refuses a path in the checkpoints root: checkpoints are written by create_checkpoint. Warns when the saved patch lacks a Bridge module and therefore cannot reconnect after restart.
 
 **Input**
 
