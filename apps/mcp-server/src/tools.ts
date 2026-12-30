@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { getTool, TOOLS, type ToolSpec, LIMITS } from "@rackmcp/schemas";
 import { getAdapter, hasAdapter } from "@rackmcp/adapters";
+import type { ConfirmWithUser } from "./confirm.js";
 import type { ConnectionManager } from "./connection.js";
 import { ToolError } from "./errors.js";
 import { randomUUID } from "node:crypto";
@@ -13,6 +14,7 @@ import { scanInstalledModels } from "./resources.js";
 export interface ToolContext {
   conn: ConnectionManager;
   txns: TransactionManager;
+  confirmWithUser: ConfirmWithUser;
   serverVersion: string;
   bridgeProtocolVersion: number;
 }

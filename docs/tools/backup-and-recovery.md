@@ -224,6 +224,15 @@ landing there would overwrite a recovery point and then be listed by
 `restore_checkpoint` — a save masquerading as a checkpoint. See
 [one door per root](#one-door-per-root).
 
+**Replacing a file needs the user's agreement.** If `path` already exists, or
+`path` is omitted and the patch already has a file, the server asks the user
+through MCP elicitation before writing. The question goes to the person, not the
+model, and there is no token to pass back. Nothing is saved unless they accept:
+declining, or a client without elicitation support, gives `CONFIRMATION_REQUIRED`;
+no answer within 5 minutes gives `CONFIRMATION_EXPIRED`; opening a different patch
+while a pathless save is waiting gives `STALE_PATCH_EPOCH`. Saving to a new file
+name never asks. No backup of the replaced file is kept.
+
 `save_patch` is annotated **destructive** by the host because it can overwrite an
 existing file. Like every write path it requires the writer lease and runs under
 the 60-second timeout. If the patch being saved has no Bridge module, the result

@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { BRIDGE_PROTOCOL_VERSION, RackMcpError } from "@rackmcp/schemas";
 import type { ServerConfig } from "./config.js";
+import { elicitConfirmation } from "./confirm.js";
 import { ConnectionManager } from "./connection.js";
 import { TransactionManager } from "./transactions.js";
 import { AuditLog } from "./audit.js";
@@ -29,18 +30,19 @@ export function createServer(config: ServerConfig): {
     maxBytes: config.auditMaxBytes,
     maxAgeDays: config.auditMaxAgeDays,
   });
-  const ctx: ToolContext = {
-    conn,
-    txns,
-    serverVersion: SERVER_VERSION,
-    bridgeProtocolVersion: BRIDGE_PROTOCOL_VERSION,
-  };
-  bindServerConfig(ctx, config);
-
   const server = new McpServer(
     { name: "rack-mcp-server", version: SERVER_VERSION },
     { capabilities: { tools: {}, resources: {}, prompts: {} } },
   );
+
+  const ctx: ToolContext = {
+    conn,
+    txns,
+    confirmWithUser: elicitConfirmation(server.server),
+    serverVersion: SERVER_VERSION,
+    bridgeProtocolVersion: BRIDGE_PROTOCOL_VERSION,
+  };
+  bindServerConfig(ctx, config);
 
   for (const tool of buildToolTable()) {
     server.registerTool(

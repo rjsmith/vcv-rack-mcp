@@ -64,6 +64,8 @@ class FakeBridge {
   saveCopyError: unknown = null;
   /** Where the plugin says the patch ended up; "" reproduces the old bug. */
   resolvedPath = "/patches/current.vcv";
+  /** The open patch's name; null for a patch that has no file. */
+  patchName: string | null = null;
 
   async ensureConnected(): Promise<SelectedInstance> {
     return this.instance;
@@ -74,7 +76,7 @@ class FakeBridge {
     this.calls.push({ method, payload });
     switch (method) {
       case "status.get":
-        return { saved: this.saved, patchEpoch: this.patchEpoch };
+        return { saved: this.saved, patchEpoch: this.patchEpoch, patchName: this.patchName };
       case "patch.fingerprint":
         return { fingerprint: this.fingerprint, patchEpoch: this.patchEpoch };
       case "patchfile.saveCopy":
@@ -124,6 +126,9 @@ let dir: string;
 let cfg: ServerConfig;
 let bridge: FakeBridge;
 let ctx: ToolContext;
+/** Every overwrite question asked, and what the user does about it. */
+let questions: string[];
+let answer: () => void;
 
 function configFor(root: string): ServerConfig {
   return {
@@ -147,7 +152,13 @@ beforeEach(() => {
   writeFileSync(join(cfg.checkpointsDir, "cp-a.vcv"), "checkpoint a");
   writeFileSync(join(cfg.checkpointsDir, "cp-b.vcv"), "checkpoint b");
   bridge = new FakeBridge();
+  questions = [];
+  answer = () => {};
   ctx = {
+    confirmWithUser: async (question) => {
+      questions.push(question);
+      answer();
+    },
     conn: bridge as unknown as ConnectionManager,
     txns: new TransactionManager(bridge as unknown as ConnectionManager),
     serverVersion: "test",
@@ -458,6 +469,65 @@ describe("save_patch reports where it saved", () => {
     };
     expect(SavePatchOutput.safeParse(shaped).success).toBe(false);
     expect(SavePatchOutput.safeParse({ ...shaped, path: "/p.vcv" }).success).toBe(true);
+  });
+});
+
+describe("save_patch asks before it overwrites", () => {
+  const decline = () => {
+    throw new ToolError("CONFIRMATION_REQUIRED", "declined");
+  };
+  const save = (path?: string) =>
+    savePatch({ ...(path ? { path } : {}), operationId: randomUUID() }, ctx);
+
+  it("names the existing file, and saves once the user accepts", async () => {
+    const target = join(cfg.patchesDir, "song.vcv");
+    await save(target);
+    expect(questions).toHaveLength(1);
+    expect(questions[0]).toContain(JSON.stringify(target));
+    expect(bridge.payloadsFor("patchfile.save")[0]!.path).toBe(target);
+  });
+
+  it("saves nothing when the user declines", async () => {
+    answer = decline;
+    await expectCode(save(join(cfg.patchesDir, "song.vcv")), "CONFIRMATION_REQUIRED");
+    expect(bridge.methods()).not.toContain("patchfile.save");
+  });
+
+  it("does not ask for a new file name", async () => {
+    await save(join(cfg.patchesDir, "new.vcv"));
+    expect(questions).toEqual([]);
+    expect(bridge.methods()).toContain("patchfile.save");
+  });
+
+  it("asks before a pathless save over the open patch's file", async () => {
+    bridge.patchName = "live-set";
+    await save();
+    expect(questions).toHaveLength(1);
+    expect(questions[0]).toContain('"live-set.vcv"');
+    expect(bridge.methods()).toContain("patchfile.save");
+  });
+
+  it("saves nothing when a pathless save is declined", async () => {
+    bridge.patchName = "live-set";
+    answer = decline;
+    await expectCode(save(), "CONFIRMATION_REQUIRED");
+    expect(bridge.methods()).not.toContain("patchfile.save");
+  });
+
+  it("leaves a patch with no file for the plugin to refuse, unasked", async () => {
+    await save();
+    expect(questions).toEqual([]);
+    expect(bridge.methods()).toContain("patchfile.save");
+  });
+
+  it.each([
+    ["was replaced", () => (bridge.patchEpoch += 1)],
+    ["got another name", () => (bridge.patchName = "other")],
+  ])("saves nothing if the open patch %s while the question was open", async (_what, change) => {
+    bridge.patchName = "live-set";
+    answer = change;
+    await expectCode(save(), "STALE_PATCH_EPOCH");
+    expect(bridge.methods()).not.toContain("patchfile.save");
   });
 });
 
